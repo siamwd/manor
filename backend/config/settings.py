@@ -36,8 +36,14 @@ SECRET_KEY = os.getenv(
 
 DEBUG = os.getenv("DJANGO_DEBUG", "1") == "1"
 
-ALLOWED_HOSTS = [h for h in os.getenv("DJANGO_ALLOWED_HOSTS", "https://manorbd.vercel.app/").split(",") if h]
+ALLOWED_HOSTS = [h for h in os.getenv(127.0.0.1,localhost,backend-omega-three-uiltmc7qxl.vercel.app).split(",") if h]
+CORS_ALLOWED_ORIGINS = [
+    "https://manorbd.vercel.app",
+]
 
+CSRF_TRUSTED_ORIGINS = [
+    "https://manorbd.vercel.app",
+]
 
 # =========================================================
 # APPLICATIONS
