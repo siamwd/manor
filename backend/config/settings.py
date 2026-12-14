@@ -314,6 +314,12 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+STORAGES = {
+    # Same as Django's default, but image fields may also hold a full URL.
+    "default": {"BACKEND": "ecomapp.storage.MediaStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+
 # Media (product images etc.) is served by Django in production too, so the
 # images committed in backend/media/ show on the deployed site.
 SERVE_MEDIA = os.getenv("SERVE_MEDIA", "1") == "1"
