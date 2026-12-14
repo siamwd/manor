@@ -1,6 +1,8 @@
 import axios from "axios";
 
-export const API_URL = (import.meta.env.VITE_API_backend_URL || "http://127.0.0.1:8000/api").replace(/\/$/, "");
+const RAW_API_URL = (import.meta.env.VITE_API_backend_URL || "http://127.0.0.1:8000/api").replace(/\/+$/, "");
+// Accept the backend address with or without the trailing "/api".
+export const API_URL = /\/api$/.test(RAW_API_URL) ? RAW_API_URL : `${RAW_API_URL}/api`;
 export const BACKEND_ORIGIN = API_URL.replace(/\/api$/, "");
 
 const ACCESS = "accessToken";
