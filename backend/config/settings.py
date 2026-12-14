@@ -17,7 +17,8 @@ try:
 except ImportError:  # pragma: no cover
     load_dotenv = None
 
-os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+if not os.getenv("VERCEL"):
+    os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -34,27 +35,20 @@ SECRET_KEY = os.getenv(
     'django-insecure-v4%kqx-0x6(ken8jx&rk%_afq)7f%y#(+6beqe^klck92t^8=*',
 )
 
-DEBUG = os.getenv("DJANGO_DEBUG", "1") == "1"
-import os
+ON_VERCEL = bool(os.getenv("VERCEL"))
+
+# Debug is off on Vercel unless DJANGO_DEBUG=1 is set explicitly.
+DEBUG = os.getenv("DJANGO_DEBUG", "0" if ON_VERCEL else "1") == "1"
 
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv(
         "DJANGO_ALLOWED_HOSTS",
-        "localhost,127.0.0.1"
+        "localhost,127.0.0.1,.vercel.app"
     ).split(",")
     if host.strip()
 ]
 
-
-
-CORS_ALLOWED_ORIGINS = [
-    "https://manorbd.vercel.app",
-]
-
-CSRF_TRUSTED_ORIGINS = [
-    "https://manorbd.vercel.app",
-]
 
 # =========================================================
 # APPLICATIONS
@@ -143,15 +137,17 @@ LOW_STOCK_THRESHOLD = int(os.getenv("LOW_STOCK_THRESHOLD", 5))
 # CORS
 # =========================================================
 
+# Extra frontend origins can be added with FRONTEND_ORIGINS (comma separated).
 CORS_ALLOWED_ORIGINS = [
-
     "http://localhost:5173",
-
     "http://127.0.0.1:5173",
-
     "http://localhost:4173",
+    "https://manorbd.vercel.app",
+    "https://manobd.vercel.app",
+    "https://manor-delta.vercel.app",
+] + [o.strip() for o in os.getenv("FRONTEND_ORIGINS", "").split(",") if o.strip()]
 
-]
+CSRF_TRUSTED_ORIGINS = [o for o in CORS_ALLOWED_ORIGINS if o.startswith("https://")]
 
 
 # =========================================================
@@ -236,6 +232,17 @@ DATABASES = {
 }
 
 
+# A hosted database (e.g. Neon Postgres connected from Vercel Storage) wins
+# over the local MySQL settings above.
+_DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
+if _DATABASE_URL:
+    import dj_database_url
+
+    DATABASES["default"] = dj_database_url.parse(
+        _DATABASE_URL, conn_max_age=60, ssl_require=True
+    )
+
+
 # =========================================================
 # PASSWORD VALIDATION
 # =========================================================
@@ -306,6 +313,13 @@ MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+# Media (product images etc.) is served by Django in production too, so the
+# images committed in backend/media/ show on the deployed site.
+SERVE_MEDIA = os.getenv("SERVE_MEDIA", "1") == "1"
+
+if ON_VERCEL:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "MANOR Store API",
