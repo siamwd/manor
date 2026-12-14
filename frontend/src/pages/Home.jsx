@@ -223,7 +223,7 @@ function NewArrivals() {
 }
 
 function BestSellers() {
-  const { data, loading } = useApi("/products/", { params: { public: 1, sort: "popular", limit: 8 }, initial: [] });
+  const { data, loading } = useApi("/products/", { params: { public: 1, sort: "popular", limit: 16 }, initial: [] });
   return <Rail eyebrow="Customer favourites" title="Best sellers" products={data} loading={loading} to="/shop?sort=popular" />;
 }
 
