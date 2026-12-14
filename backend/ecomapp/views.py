@@ -201,7 +201,9 @@ class ProductViewSet(viewsets.ModelViewSet):
         elif sort == "newest":
             qs = qs.order_by("-created_at")
         elif sort == "popular":
-            qs = qs.annotate(sold=Sum("orderitem__quantity")).order_by(F("sold").desc(nulls_last=True))
+            qs = qs.annotate(sold=Sum("orderitem__quantity")).order_by(
+                F("sold").desc(nulls_last=True), "-is_featured", "order", "-created_at"
+            )
         elif sort == "name":
             qs = qs.order_by("name")
 
