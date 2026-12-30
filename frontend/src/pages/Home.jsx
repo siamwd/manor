@@ -13,16 +13,53 @@ export default function Home() {
   return (
     <>
       <Hero />
-      <Marquee />
-      <CategoryShowcase />
-      <NewArrivals />
-      <EditorialSplit />
-      <FlashSale />
-      <BestSellers />
-      <Features />
-      <NewsletterBlock />
+      <HomeSections />
     </>
   );
+}
+
+/* ---------------- SECTIONS (order and content come from the dashboard) ---------------- */
+
+const SECTION_COMPONENTS = {
+  marquee: Marquee,
+  categories: CategoryShowcase,
+  new_arrivals: ProductRail,
+  promos: EditorialSplit,
+  flash_sale: FlashSale,
+  best_sellers: ProductRail,
+  video: HomeVideo,
+  features: Features,
+  newsletter: NewsletterBlock,
+  custom: ProductRail,
+};
+
+// Shown if the section list cannot be loaded; product sections need the API anyway.
+const FALLBACK_SECTIONS = ["marquee", "categories", "promos", "video", "features", "newsletter"].map((kind) => ({ id: kind, kind }));
+
+function HomeSections() {
+  const { data, loading, error } = useApi("/home-sections/", { params: { public: 1 }, initial: [] });
+  if (loading) {
+    return (
+      <div className="container-x pt-20 lg:pt-28">
+        <ProductGrid loading count={4} />
+      </div>
+    );
+  }
+  return (error ? FALLBACK_SECTIONS : data).map((section, index) => {
+    const Section = SECTION_COMPONENTS[section.kind];
+    return Section ? <Section key={section.id} section={section} first={index === 0} /> : null;
+  });
+}
+
+/** Where "View all" goes, or null when no shop page matches the section. */
+function viewAllLink({ kind, source, category_slug: slug, category }) {
+  if (source === "category" && category) return `/category/${slug || category}`;
+  if (source === "newest") return "/shop?sort=newest";
+  if (source === "popular") return "/shop?sort=popular";
+  if (source === "on_sale") return "/shop?on_sale=1";
+  if (kind === "new_arrivals") return "/shop?sort=newest";
+  if (kind === "best_sellers") return "/shop?sort=popular";
+  return null;
 }
 
 /* ---------------- HERO ---------------- */
@@ -114,14 +151,14 @@ function Hero() {
   );
 }
 
-function Marquee() {
+function Marquee({ first }) {
   const { marquee } = useStore();
   if (!marquee.length) return null;
   // Repeat enough times to fill wide screens, then double for a seamless loop.
   const base = Array.from({ length: Math.max(1, Math.ceil(8 / marquee.length)) }, () => marquee).flat();
   const row = [...base, ...base];
   return (
-    <div className="overflow-hidden border-b border-line bg-cream py-4">
+    <div className={cls("overflow-hidden border-b border-line bg-cream py-4", !first && "mt-20 border-t lg:mt-28")}>
       <div className="flex w-max animate-marquee gap-12 whitespace-nowrap hover:[animation-play-state:paused]">
         {row.map((w, i) => {
           const content = (
@@ -146,14 +183,14 @@ function Marquee() {
 
 /* ---------------- CATEGORIES ---------------- */
 
-function CategoryShowcase() {
+function CategoryShowcase({ section }) {
   const { categories, loaded } = useStore();
   if (loaded && !categories.length) return null;
   return (
     <section className="container-x pt-20 lg:pt-28">
       <SectionHeader
-        eyebrow="Shop by category"
-        title="Find your fit"
+        eyebrow={section.eyebrow}
+        title={section.title || "Find your fit"}
         action={
           <Link to="/shop" className="hidden items-center gap-2 text-xs font-semibold tracking-[0.18em] uppercase sm:flex">
             Shop all <Icon name="arrow-right" size={14} />
@@ -189,42 +226,92 @@ function CategoryShowcase() {
 
 /* ---------------- RAILS ---------------- */
 
-function Rail({ eyebrow, title, products, loading, to }) {
+const DEFAULT_TITLES = { new_arrivals: "New arrivals", best_sellers: "Best sellers" };
+
+function ProductRail({ section }) {
+  const { data: products, loading } = useApi(`/home-sections/${section.id}/products/`, { initial: [] });
   if (!loading && !products.length) return null;
+  const title = section.title || DEFAULT_TITLES[section.kind];
+  const to = viewAllLink(section);
   return (
     <section className="container-x pt-20 lg:pt-28">
       <SectionHeader
-        eyebrow={eyebrow}
+        eyebrow={section.eyebrow}
         title={title}
         action={
-          <Link to={to} className="hidden items-center gap-2 text-xs font-semibold tracking-[0.18em] uppercase sm:flex">
-            View all <Icon name="arrow-right" size={14} />
-          </Link>
+          to && (
+            <Link to={to} className="hidden items-center gap-2 text-xs font-semibold tracking-[0.18em] uppercase sm:flex">
+              View all <Icon name="arrow-right" size={14} />
+            </Link>
+          )
         }
       />
       <ProductGrid products={products} loading={loading} count={4} />
-      <div className="mt-10 flex justify-center lg:mt-14">
-        <Link to={to} className="btn-outline group w-full sm:w-auto sm:min-w-64">
-          View all {title.toLowerCase()} <Icon name="arrow-right" size={15} className="transition-transform group-hover:translate-x-1" />
-        </Link>
-      </div>
+      {to && (
+        <div className="mt-10 flex justify-center lg:mt-14">
+          <Link to={to} className="btn-outline group w-full sm:w-auto sm:min-w-64">
+            View all {title.toLowerCase()} <Icon name="arrow-right" size={15} className="transition-transform group-hover:translate-x-1" />
+          </Link>
+        </div>
+      )}
     </section>
   );
 }
 
-function NewArrivals() {
-  const fresh = useApi("/products/", { params: { public: 1, is_new_arrival: 1, limit: 8 }, initial: [] });
-  const fallback = useApi(fresh.loading || fresh.data.length ? null : "/products/", {
-    params: { public: 1, sort: "newest", limit: 8 },
-    initial: [],
-  });
-  const products = fresh.data.length ? fresh.data : fallback.data;
-  return <Rail eyebrow="Just landed" title="New arrivals" products={products} loading={fresh.loading || fallback.loading} to="/shop?sort=newest" />;
+function getYouTubeVideoId(value) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    let id = "";
+    if (host === "youtu.be" || host === "www.youtu.be") {
+      id = url.pathname.split("/").filter(Boolean)[0] || "";
+    } else if (["youtube.com", "www.youtube.com", "m.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"].includes(host)) {
+      if (url.pathname === "/watch") id = url.searchParams.get("v") || "";
+      else id = url.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{11})(?:\/|$)/)?.[1] || "";
+    }
+    return /^[\w-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
 }
 
-function BestSellers() {
-  const { data, loading } = useApi("/products/", { params: { public: 1, sort: "popular", limit: 16 }, initial: [] });
-  return <Rail eyebrow="Customer favourites" title="Best sellers" products={data} loading={loading} to="/shop?sort=popular" />;
+function HomeVideo({ section }) {
+  const { config } = useStore();
+  const videoId = getYouTubeVideoId(config.youtube_video_url || "");
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => setPlaying(false), [videoId]);
+  if (!videoId) return null;
+
+  return (
+    <section className="container-x pt-20 lg:pt-28">
+      <SectionHeader eyebrow={section.eyebrow} title={section.title || "Watch our story"} />
+      <div className="relative mx-auto aspect-video max-w-[1100px] overflow-hidden rounded-lg bg-ink">
+        {playing ? (
+          <iframe
+            title="MANOR video"
+            src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0`}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+            className="absolute inset-0 h-full w-full border-0"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setPlaying(true)}
+            aria-label="Play MANOR video"
+            className="group absolute inset-0 grid h-full w-full place-items-center bg-black/20 transition hover:bg-black/35 focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-[-6px] focus-visible:outline-white"
+            style={{ backgroundImage: `linear-gradient(#0003, #0003), url("https://i.ytimg.com/vi/${videoId}/hqdefault.jpg")`, backgroundPosition: "center", backgroundSize: "cover" }}
+          >
+            <span className="grid h-16 w-16 place-items-center rounded-full border-2 border-white bg-black/45 text-white transition group-hover:scale-110 sm:h-20 sm:w-20">
+              <Icon name="youtube" size={30} />
+            </span>
+          </button>
+        )}
+      </div>
+    </section>
+  );
 }
 
 /* ---------------- FLASH SALE ---------------- */
@@ -245,21 +332,19 @@ function useCountdown() {
   return { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 };
 }
 
-function FlashSale() {
-  const flash = useApi("/products/", { params: { public: 1, is_flash_sale: 1, limit: 4 }, initial: [] });
-  const sale = useApi(flash.loading || flash.data.length ? null : "/products/", { params: { public: 1, on_sale: 1, limit: 4 }, initial: [] });
-  const products = flash.data.length ? flash.data : sale.data;
+function FlashSale({ section }) {
+  const { data: products, loading } = useApi(`/home-sections/${section.id}/products/`, { initial: [] });
   const { h, m, s } = useCountdown();
-  if (!flash.loading && !sale.loading && !products.length) return null;
+  if (!loading && !products.length) return null;
 
   return (
     <section className="mt-20 bg-cream py-20 lg:mt-28 lg:py-24">
       <div className="container-x grid gap-12 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <p className="eyebrow mb-3 flex items-center gap-2">
-            <Icon name="zap" size={14} /> Flash sale
+            <Icon name="zap" size={14} /> {section.eyebrow || "Flash sale"}
           </p>
-          <h2 className="heading">Today's best deals</h2>
+          <h2 className="heading">{section.title || "Today's best deals"}</h2>
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted">Limited-time prices on selected styles. When the clock runs out, they're gone.</p>
           <div className="mt-8 flex gap-3" aria-label="Time left">
             {[
@@ -329,7 +414,7 @@ function EditorialSplit() {
 /* ---------------- FEATURES & NEWSLETTER ---------------- */
 
 const FEATURES = [
-  { icon: "truck", title: "Fast delivery", text: "1–2 days inside Dhaka, 3–5 days nationwide." },
+  { icon: "truck", title: "Fast delivery", text: "1-3 days inside Dhaka, 5–7 days nationwide." },
   { icon: "refresh", title: "7-day exchange", text: "Wrong size? Exchange it, no questions asked." },
   { icon: "shield", title: "Secure checkout", text: "Cash on delivery or trusted online payment." },
   { icon: "headset", title: "Real support", text: "Talk to a person — 10am to 10pm, every day." },

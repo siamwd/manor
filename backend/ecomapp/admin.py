@@ -16,6 +16,7 @@ from .models import (
     Subscriber,
     Announcement,
     PromoBanner,
+    HomeSection,
     StoreSettings,
 )
 
@@ -152,4 +153,10 @@ class AnnouncementAdmin(admin.ModelAdmin):
 @admin.register(PromoBanner)
 class PromoBannerAdmin(admin.ModelAdmin):
     list_display = ("title", "order", "is_active")
+    list_editable = ("order", "is_active")
+
+
+@admin.register(HomeSection)
+class HomeSectionAdmin(admin.ModelAdmin):
+    list_display = ("__str__", "kind", "source", "limit", "order", "is_active")
     list_editable = ("order", "is_active")

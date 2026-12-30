@@ -1,4 +1,10 @@
+import re
+from urllib.parse import parse_qs, urlsplit
+
 from rest_framework import serializers
+
+from accounts.models import Role
+from accounts.roles import ALL_PERMISSIONS
 
 from .models import (
     Carousle,
@@ -19,6 +25,7 @@ from .models import (
     Subscriber,
     Announcement,
     PromoBanner,
+    HomeSection,
     StoreSettings,
 )
 
@@ -338,6 +345,35 @@ class StoreSettingsSerializer(serializers.ModelSerializer):
         exclude = ["id"]
         read_only_fields = ["updated_at"]
 
+    def validate_youtube_video_url(self, value):
+        if not value:
+            return value
+
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"}:
+            raise serializers.ValidationError("Enter a valid YouTube video URL.")
+        hostname = (parsed.hostname or "").lower()
+        video_id = None
+        if hostname in {"youtu.be", "www.youtu.be"}:
+            video_id = parsed.path.strip("/").split("/")[0]
+        elif hostname in {
+            "youtube.com",
+            "www.youtube.com",
+            "m.youtube.com",
+            "youtube-nocookie.com",
+            "www.youtube-nocookie.com",
+        }:
+            if parsed.path == "/watch":
+                video_id = parse_qs(parsed.query).get("v", [""])[0]
+            else:
+                match = re.match(r"^/(?:embed|shorts|live)/([^/]+)", parsed.path)
+                if match:
+                    video_id = match.group(1)
+
+        if not video_id or not re.fullmatch(r"[\w-]{11}", video_id):
+            raise serializers.ValidationError("Enter a valid YouTube video URL.")
+        return value
+
 
 class AnnouncementSerializer(serializers.ModelSerializer):
     class Meta:
@@ -351,6 +387,72 @@ class PromoBannerSerializer(serializers.ModelSerializer):
         model = PromoBanner
         fields = "__all__"
         read_only_fields = ["created_at"]
+
+
+class HomeSectionSerializer(serializers.ModelSerializer):
+    MAX_PRODUCTS = 48
+
+    product_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, max_length=MAX_PRODUCTS
+    )
+    category_slug = serializers.CharField(source="category.slug", read_only=True, default=None)
+
+    class Meta:
+        model = HomeSection
+        fields = [
+            "id",
+            "kind",
+            "eyebrow",
+            "title",
+            "source",
+            "category",
+            "category_slug",
+            "product_ids",
+            "limit",
+            "is_active",
+            "order",
+        ]
+        # Position is changed through the reorder endpoint.
+        read_only_fields = ["kind", "order"]
+
+    def validate_product_ids(self, value):
+        # Keep the chosen order; drop duplicates and products deleted meanwhile.
+        existing = set(Product.objects.filter(id__in=value).values_list("id", flat=True))
+        return [pk for pk in dict.fromkeys(value) if pk in existing]
+
+    def validate(self, attrs):
+        def current(field, default):
+            return attrs.get(field, getattr(self.instance, field, default))
+
+        kind = getattr(self.instance, "kind", HomeSection.CUSTOM)
+        if kind == HomeSection.CUSTOM and not current("title", "").strip():
+            raise serializers.ValidationError({"title": "Give the section a title."})
+
+        if self.instance is None or {"source", "category", "product_ids"} & attrs.keys():
+            source = current("source", "auto")
+            if source == "auto" and kind == HomeSection.CUSTOM:
+                raise serializers.ValidationError({"source": "Choose which products to show."})
+            if source == "category" and not current("category", None):
+                raise serializers.ValidationError({"category": "Choose a category."})
+            if source == "manual" and not current("product_ids", []):
+                raise serializers.ValidationError({"product_ids": "Select at least one product."})
+        return attrs
+
+
+class RoleSerializer(serializers.ModelSerializer):
+    permissions = serializers.ListField(
+        child=serializers.ChoiceField(choices=ALL_PERMISSIONS), allow_empty=False
+    )
+    staff_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = Role
+        fields = ["id", "name", "permissions", "staff_count"]
+
+    def validate_permissions(self, value):
+        # Adding, editing or deleting something requires seeing it.
+        wanted = set(value) | {f"{p.split('.')[0]}.view" for p in value}
+        return [p for p in ALL_PERMISSIONS if p in wanted]
 
 
 class OrderPaymentSerializer(serializers.ModelSerializer):

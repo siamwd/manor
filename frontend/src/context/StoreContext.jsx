@@ -9,6 +9,7 @@ const DEFAULT_CONFIG = {
   free_shipping_threshold: 3000,
   support_phone: "+880 1700-000000",
   support_email: "hello@manor.com.bd",
+  youtube_video_url: "",
   announcements: [],
 };
 

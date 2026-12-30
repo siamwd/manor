@@ -1,12 +1,15 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import Icon from "../components/ui/Icon";
 import api, { errorMessage } from "../lib/api";
 import { useApi, useDebounced } from "../lib/hooks";
 import { date, taka } from "../lib/format";
-import { useAuth } from "../context/AuthContext";
+import { useAuth, useCan } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { PageHeader, Pager, Pill, SearchInput, SwitchCell, Table, usePaged } from "./ui";
 
 export default function Customers() {
+  const can = useCan("customers");
   const [search, setSearch] = useState("");
   const [role, setRole] = useState("customers");
   const term = useDebounced(search);
@@ -36,7 +39,7 @@ export default function Customers() {
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">{u.name.slice(0, 1).toUpperCase()}</span>
           <div className="min-w-0">
             <p className="font-medium text-slate-900">
-              {u.name} {u.is_staff && <Pill status="confirmed">Staff</Pill>}
+              {u.name} {u.is_staff && <Pill status="confirmed">{u.is_superuser ? "Owner" : u.role_name || "Staff"}</Pill>}
             </p>
             <p className="truncate text-xs text-slate-500">{u.email || u.username}</p>
           </div>
@@ -50,22 +53,21 @@ export default function Customers() {
     {
       key: "active",
       label: "Active",
-      render: (u) => (u.id === user.id ? <span className="text-xs text-slate-400">You</span> : <SwitchCell checked={u.is_active} onChange={(v) => patch(u, { is_active: v })} label={`Active: ${u.name}`} />),
+      render: (u) => (u.id === user.id ? <span className="text-xs text-slate-400">You</span> : <SwitchCell disabled={!can.change || (u.is_staff && !user.is_superuser)} checked={u.is_active} onChange={(v) => patch(u, { is_active: v })} label={`Active: ${u.name}`} />),
     },
-    ...(user.is_superuser
-      ? [
-          {
-            key: "staff",
-            label: "Admin access",
-            render: (u) => (u.id === user.id ? null : <SwitchCell checked={u.is_staff} onChange={(v) => patch(u, { is_staff: v })} label={`Admin access: ${u.name}`} />),
-          },
-        ]
-      : []),
   ];
 
   return (
     <div>
-      <PageHeader title="Customers" subtitle={`${data.filter((u) => !u.is_staff).length} registered customers`} />
+      <PageHeader
+        title="Customers"
+        subtitle={`${data.filter((u) => !u.is_staff).length} registered customers`}
+        actions={
+          <Link hidden={!user.is_superuser} to="/dashboard/staff" className="d-btn-ghost">
+            <Icon name="shield" size={16} /> Staff & roles
+          </Link>
+        }
+      />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SearchInput value={search} onChange={setSearch} placeholder="Search name, email or phone…" />
         <select value={role} onChange={(e) => setRole(e.target.value)} className="d-input w-auto" aria-label="Role">

@@ -72,3 +72,11 @@ export function AuthProvider({ children }) {
 export function useAuth() {
   return useContext(AuthContext);
 }
+
+/** What the signed-in staff member may do in a dashboard area: { view, add, change, delete }. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useCan(area) {
+  const allowed = useContext(AuthContext).user?.permissions || [];
+  const can = (action) => allowed.includes(`${area}.${action}`);
+  return { view: can("view"), add: can("add"), change: can("change"), delete: can("delete") };
+}

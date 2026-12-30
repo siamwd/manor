@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import { Spinner } from "../components/ui/Primitives";
 import api, { errorMessage, toFormData } from "../lib/api";
@@ -29,6 +30,7 @@ const EMPTY = {
 };
 
 export default function Products() {
+  const can = useCan("products");
   const [params] = useSearchParams();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -89,7 +91,7 @@ export default function Products() {
         <div className="flex items-center gap-3">
           <Thumb src={p.image} className="h-12 w-10" />
           <div className="min-w-0">
-            <button onClick={() => setEditing(p)} className="block max-w-[260px] truncate text-left font-medium text-slate-900 hover:underline">
+            <button disabled={!can.change} onClick={() => setEditing(p)} className="block max-w-[260px] truncate text-left font-medium text-slate-900 enabled:hover:underline">
               {p.name}
             </button>
             <p className="text-xs text-slate-500">{p.sku}</p>
@@ -129,7 +131,7 @@ export default function Products() {
         </div>
       ),
     },
-    { key: "is_available", label: "Visible", render: (p) => <SwitchCell checked={p.is_available} onChange={(v) => patch(p, { is_available: v })} label={`Visible: ${p.name}`} /> },
+    { key: "is_available", label: "Visible", render: (p) => <SwitchCell disabled={!can.change} checked={p.is_available} onChange={(v) => patch(p, { is_available: v })} label={`Visible: ${p.name}`} /> },
     {
       key: "actions",
       label: "",
@@ -139,10 +141,10 @@ export default function Products() {
           <a href={`/product/${p.slug}`} target="_blank" rel="noreferrer" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="View in store" title="View in store">
             <Icon name="external" size={16} />
           </a>
-          <button onClick={() => setEditing(p)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit" title="Edit">
+          <button hidden={!can.change} onClick={() => setEditing(p)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit" title="Edit">
             <Icon name="edit" size={16} />
           </button>
-          <button onClick={() => setDeleting(p)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete" title="Delete">
+          <button hidden={!can.delete} onClick={() => setDeleting(p)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete" title="Delete">
             <Icon name="trash" size={16} />
           </button>
         </div>
@@ -156,7 +158,7 @@ export default function Products() {
         title="Products"
         subtitle={`${products.length} products in your catalogue`}
         actions={
-          <button onClick={() => setEditing(EMPTY)} className="d-btn-primary">
+          <button hidden={!can.add} onClick={() => setEditing(EMPTY)} className="d-btn-primary">
             <Icon name="plus" size={16} /> Add product
           </button>
         }

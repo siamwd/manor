@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Icon from "../components/ui/Icon";
 import { useAuth } from "../context/AuthContext";
+import api from "../lib/api";
 import { useApi, useTitle } from "../lib/hooks";
 import { cls } from "../lib/format";
 import Overview from "./Overview";
@@ -15,6 +16,7 @@ import Coupons from "./Coupons";
 import Reviews from "./Reviews";
 import Messages from "./Messages";
 import Settings from "./Settings";
+import Staff from "./Staff";
 
 const NAV = [
   { group: "Store", items: [
@@ -32,19 +34,65 @@ const NAV = [
   ] },
   { group: "Other", items: [
     ["messages", "Messages", "message", "messages"],
+    ["staff", "Staff & roles", "shield"],
     ["settings", "Settings", "settings"],
   ] },
 ];
 
+// Page path -> [component, permission area]; "owner" pages are for superusers only.
+const PAGES = {
+  "": [Overview, "overview"],
+  orders: [Orders, "orders"],
+  products: [Products, "products"],
+  categories: [Categories, "categories"],
+  customers: [Customers, "customers"],
+  "home-page": [HomePage, "homepage"],
+  banners: [Banners, "banners"],
+  coupons: [Coupons, "coupons"],
+  reviews: [Reviews, "reviews"],
+  messages: [Messages, "messages"],
+  staff: [Staff, "owner"],
+  settings: [Settings, "settings"],
+};
+
+function canOpen(user, path) {
+  const area = PAGES[path][1];
+  return area === "owner" ? user.is_superuser : user.permissions.includes(`${area}.view`);
+}
+
+function NoAccess() {
+  return (
+    <div className="card p-16 text-center">
+      <h1 className="text-base font-semibold">You don't have access to this page</h1>
+      <p className="mt-1 text-sm text-slate-500">Ask the store owner to change your role.</p>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   useTitle("Dashboard");
-  const { user, logout } = useAuth();
+  const { user, setUser, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  const { data: stats } = useApi("/dashboard/stats/", { params: { days: 7, _: location.pathname } });
+  const { data: stats } = useApi(canOpen(user, "") ? "/dashboard/stats/" : null, { params: { days: 7, _: location.pathname } });
 
   useEffect(() => setOpen(false), [location.pathname]);
+
+  // Pick up role changes made by the owner without a new login.
+  useEffect(() => {
+    let current = true;
+    api
+      .get("/auth/me/")
+      .then(({ data }) => current && setUser(data))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [location.pathname, setUser]);
+
+  const nav = NAV.map((g) => ({ ...g, items: g.items.filter(([path]) => canOpen(user, path)) })).filter((g) => g.items.length);
+  const home = nav[0]?.items[0][0];
 
   const badges = { pending: stats?.kpis.pending_orders, messages: stats?.kpis.unread_messages };
 
@@ -58,7 +106,7 @@ export default function Dashboard() {
         </div>
       </Link>
       <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-2" aria-label="Dashboard">
-        {NAV.map((g) => (
+        {nav.map((g) => (
           <div key={g.group}>
             <p className="px-3 pb-2 text-[11px] font-medium tracking-wider text-slate-500 uppercase">{g.group}</p>
             <div className="space-y-0.5">
@@ -88,7 +136,7 @@ export default function Dashboard() {
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-xs font-semibold text-slate-900">{(user.first_name || user.username).slice(0, 1).toUpperCase()}</span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-white">{user.name}</p>
-            <p className="truncate text-xs text-slate-400">{user.is_superuser ? "Owner" : "Staff"}</p>
+            <p className="truncate text-xs text-slate-400">{user.is_superuser ? "Owner" : user.role_name || "Staff"}</p>
           </div>
           <button
             onClick={() => {
@@ -124,18 +172,11 @@ export default function Dashboard() {
         </header>
         <main className="mx-auto max-w-[1400px] p-4 sm:p-6 lg:p-8">
           <Routes>
-            <Route index element={<Overview />} />
-            <Route path="products" element={<Products />} />
-            <Route path="categories" element={<Categories />} />
-            <Route path="orders" element={<Orders />} />
-            <Route path="customers" element={<Customers />} />
-            <Route path="home-page" element={<HomePage />} />
-            <Route path="banners" element={<Banners />} />
-            <Route path="coupons" element={<Coupons />} />
-            <Route path="reviews" element={<Reviews />} />
-            <Route path="messages" element={<Messages />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="*" element={<Overview />} />
+            {Object.entries(PAGES).map(([path, [Page]]) => {
+              const element = canOpen(user, path) ? <Page /> : !path && home ? <Navigate to={`/dashboard/${home}`} replace /> : <NoAccess />;
+              return path ? <Route key={path} path={path} element={element} /> : <Route key="index" index element={element} />;
+            })}
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </main>
       </div>

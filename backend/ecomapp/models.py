@@ -340,6 +340,7 @@ class StoreSettings(models.Model):
     free_shipping_threshold = models.PositiveIntegerField(default=3000)
     support_phone = models.CharField(max_length=30, blank=True, default="+880 1700-000000")
     support_email = models.EmailField(blank=True, default="hello@manor.com.bd")
+    youtube_video_url = models.URLField(max_length=500, blank=True, default="")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -393,6 +394,55 @@ class PromoBanner(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class HomeSection(models.Model):
+    """One movable block of the home page (everything below the hero slider)."""
+
+    CUSTOM = "custom"
+    KIND_CHOICES = (
+        ("marquee", "Scrolling text strip"),
+        ("categories", "Shop by category"),
+        ("new_arrivals", "New arrivals"),
+        ("promos", "Promo banners"),
+        ("flash_sale", "Flash sale"),
+        ("best_sellers", "Best sellers"),
+        ("video", "Homepage video"),
+        ("features", "Store features"),
+        ("newsletter", "Newsletter"),
+        (CUSTOM, "Custom product section"),
+    )
+    PRODUCT_KINDS = ("new_arrivals", "flash_sale", "best_sellers", CUSTOM)
+    SOURCE_CHOICES = (
+        ("auto", "Automatic"),  # built-in sections only
+        ("manual", "Hand-picked products"),
+        ("category", "Products of a category"),
+        ("newest", "Newest products"),
+        ("popular", "Most sold products"),
+        ("on_sale", "Discounted products"),
+        ("featured", "Featured products"),
+    )
+
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default=CUSTOM)
+    eyebrow = models.CharField(max_length=60, blank=True, default="")
+    title = models.CharField(max_length=120, blank=True, default="")
+    source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default="auto")
+    category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True)
+    # Ordered product ids, used when source is "manual".
+    product_ids = models.JSONField(default=list, blank=True)
+    # Number of products shown when they are not hand-picked.
+    limit = models.PositiveSmallIntegerField(
+        default=8, validators=[MinValueValidator(1), MaxValueValidator(48)]
+    )
+    is_active = models.BooleanField(default=True)
+    order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return self.title or self.get_kind_display()
 
 
 class Subscriber(models.Model):

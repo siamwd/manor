@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import { Stars } from "../components/ui/Primitives";
 import api, { errorMessage } from "../lib/api";
@@ -8,6 +9,7 @@ import { useToast } from "../context/ToastContext";
 import { Confirm, PageHeader, Pager, SwitchCell, Table, usePaged } from "./ui";
 
 export default function Reviews() {
+  const can = useCan("reviews");
   const { data: reviews, setData, loading } = useApi("/reviews/", { initial: [] });
   const [rating, setRating] = useState("");
   const [deleting, setDeleting] = useState(null);
@@ -47,12 +49,12 @@ export default function Reviews() {
     { key: "rating", label: "Rating", render: (r) => <Stars value={r.rating} size={13} /> },
     { key: "comment", label: "Review", className: "max-w-md", render: (r) => <p className="line-clamp-2 text-slate-600">{r.comment || <span className="text-slate-400">No comment</span>}</p> },
     { key: "date", label: "Date", render: (r) => <span className="whitespace-nowrap text-slate-500">{date(r.created_at)}</span> },
-    { key: "approved", label: "Published", render: (r) => <SwitchCell checked={r.is_approved} onChange={(v) => approve(r, v)} label="Published" /> },
+    { key: "approved", label: "Published", render: (r) => <SwitchCell disabled={!can.change} checked={r.is_approved} onChange={(v) => approve(r, v)} label="Published" /> },
     {
       key: "actions",
       label: "",
       render: (r) => (
-        <button onClick={() => setDeleting(r)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete review">
+        <button hidden={!can.delete} onClick={() => setDeleting(r)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete review">
           <Icon name="trash" size={16} />
         </button>
       ),

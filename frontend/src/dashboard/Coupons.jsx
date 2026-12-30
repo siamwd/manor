@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import { Spinner } from "../components/ui/Primitives";
 import api, { errorMessage } from "../lib/api";
@@ -8,6 +9,7 @@ import { useToast } from "../context/ToastContext";
 import { Confirm, Field, Modal, PageHeader, Pill, SwitchCell, Table } from "./ui";
 
 export default function Coupons() {
+  const can = useCan("coupons");
   const { data: coupons, setData, loading, reload } = useApi("/coupons/", { initial: [] });
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -67,17 +69,17 @@ export default function Coupons() {
     { key: "usage", label: "Used", render: (c) => <span className="tabular-nums">{c.used_count}{c.usage_limit != null && ` / ${c.usage_limit}`}</span> },
     { key: "expires", label: "Expires", render: (c) => (c.expires_at ? date(c.expires_at) : "Never") },
     { key: "state", label: "Status", render: (c) => <Pill status={state(c)[0]}>{state(c)[1]}</Pill> },
-    { key: "active", label: "On", render: (c) => <SwitchCell checked={c.is_active} onChange={(v) => toggle(c, v)} label={`Enable ${c.code}`} /> },
+    { key: "active", label: "On", render: (c) => <SwitchCell disabled={!can.change} checked={c.is_active} onChange={(v) => toggle(c, v)} label={`Enable ${c.code}`} /> },
     {
       key: "actions",
       label: "",
       className: "text-right",
       render: (c) => (
         <div className="flex justify-end gap-1">
-          <button onClick={() => setEditing(c)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit">
+          <button hidden={!can.change} onClick={() => setEditing(c)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit">
             <Icon name="edit" size={16} />
           </button>
-          <button onClick={() => setDeleting(c)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
+          <button hidden={!can.delete} onClick={() => setDeleting(c)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
             <Icon name="trash" size={16} />
           </button>
         </div>
@@ -91,7 +93,7 @@ export default function Coupons() {
         title="Coupons"
         subtitle="Discount codes customers can apply at checkout."
         actions={
-          <button onClick={() => setEditing({})} className="d-btn-primary">
+          <button hidden={!can.add} onClick={() => setEditing({})} className="d-btn-primary">
             <Icon name="plus" size={16} /> Create coupon
           </button>
         }

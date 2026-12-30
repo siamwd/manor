@@ -57,18 +57,20 @@ export default function SearchOverlay({ open, onClose }) {
       <div className="absolute inset-0 animate-fade-in bg-black/40" onClick={onClose} />
       <div className="relative max-h-[90vh] animate-fade-up overflow-y-auto bg-white shadow-2xl">
         <div className="container-x py-6 sm:py-10">
-          <form onSubmit={submit} className="flex items-center gap-4 border-b-2 border-ink pb-3">
-            <Icon name="search" size={24} />
+          <form onSubmit={submit} className="flex items-center gap-4 rounded-2xl border border-line bg-cream/70 px-5 py-4 shadow-[0_12px_32px_-24px_rgba(17,17,17,.45)] transition focus-within:border-bronze/50 focus-within:bg-white focus-within:shadow-[0_14px_36px_-22px_rgba(124,90,55,.45)]">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-bronze-dark shadow-sm">
+              <Icon name="search" size={22} />
+            </span>
             <input
               ref={inputRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search for shirts, panjabi, denim…"
-              className="flex-1 bg-transparent font-display text-2xl outline-none placeholder:text-muted/60 sm:text-4xl"
+              className="min-w-0 flex-1 bg-transparent font-display text-2xl outline-none placeholder:text-muted/60 sm:text-4xl"
               aria-label="Search products"
             />
             {loading && <Spinner />}
-            <button type="button" onClick={onClose} aria-label="Close search" className="p-1 hover:opacity-60">
+            <button type="button" onClick={onClose} aria-label="Close search" className="rounded-full p-2 transition hover:bg-white hover:text-bronze-dark">
               <Icon name="x" size={24} />
             </button>
           </form>
@@ -79,7 +81,7 @@ export default function SearchOverlay({ open, onClose }) {
                 <p className="eyebrow mb-4">Trending searches</p>
                 <div className="flex flex-wrap gap-2">
                   {TRENDING.map((t) => (
-                    <button key={t} onClick={() => setQ(t)} className="border border-line px-4 py-2 text-sm transition hover:border-ink">
+                    <button key={t} onClick={() => setQ(t)} className="rounded-full border border-line bg-white px-4 py-2 text-sm transition hover:border-bronze/50 hover:bg-cream hover:text-bronze-dark">
                       {t}
                     </button>
                   ))}
@@ -89,7 +91,7 @@ export default function SearchOverlay({ open, onClose }) {
                 <p className="eyebrow mb-4">Shop by category</p>
                 <div className="flex flex-wrap gap-x-6 gap-y-2">
                   {categories.map((c) => (
-                    <Link key={c.id} to={`/category/${c.slug || c.id}`} onClick={onClose} className="link-underline text-sm">
+                    <Link key={c.id} to={`/category/${c.slug || c.id}`} onClick={onClose} className="link-underline text-[15px]">
                       {c.name}
                     </Link>
                   ))}

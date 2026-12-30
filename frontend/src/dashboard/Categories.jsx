@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import { Spinner } from "../components/ui/Primitives";
 import api, { errorMessage, toFormData } from "../lib/api";
@@ -7,6 +8,7 @@ import { useToast } from "../context/ToastContext";
 import { Confirm, Field, ImageInput, Modal, PageHeader, SwitchCell, Thumb, Toggle } from "./ui";
 
 export default function Categories() {
+  const can = useCan("categories");
   const { data: categories, loading, reload, setData } = useApi("/categories/", { initial: [] });
   const [editCat, setEditCat] = useState(null);
   const [editSub, setEditSub] = useState(null);
@@ -44,7 +46,7 @@ export default function Categories() {
         title="Categories"
         subtitle="Organise your catalogue into categories and sub-categories. Categories appear in the store menu."
         actions={
-          <button onClick={() => setEditCat({})} className="d-btn-primary">
+          <button hidden={!can.add} onClick={() => setEditCat({})} className="d-btn-primary">
             <Icon name="plus" size={16} /> Add category
           </button>
         }
@@ -69,11 +71,11 @@ export default function Categories() {
                     Menu: “{c.navbar_title || c.name}” · {c.product_count} products · /{c.slug}
                   </p>
                 </div>
-                <SwitchCell checked={c.is_active} onChange={(v) => toggleActive(c, v)} label={`Show ${c.name} in store`} />
-                <button onClick={() => setEditCat(c)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit category">
+                <SwitchCell disabled={!can.change} checked={c.is_active} onChange={(v) => toggleActive(c, v)} label={`Show ${c.name} in store`} />
+                <button hidden={!can.change} onClick={() => setEditCat(c)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit category">
                   <Icon name="edit" size={16} />
                 </button>
-                <button onClick={() => setDeleting({ type: "cat", item: c })} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete category">
+                <button hidden={!can.delete} onClick={() => setDeleting({ type: "cat", item: c })} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete category">
                   <Icon name="trash" size={16} />
                 </button>
               </div>
@@ -83,16 +85,16 @@ export default function Categories() {
                     <Thumb src={s.image} className="h-8 w-8" />
                     <span className="flex-1 text-sm">{s.name}</span>
                     <span className="text-xs text-slate-400">{s.product_count} products</span>
-                    <button onClick={() => setEditSub({ ...s, category: c.id })} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={`Edit ${s.name}`}>
+                    <button hidden={!can.change} onClick={() => setEditSub({ ...s, category: c.id })} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={`Edit ${s.name}`}>
                       <Icon name="edit" size={15} />
                     </button>
-                    <button onClick={() => setDeleting({ type: "sub", item: s })} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${s.name}`}>
+                    <button hidden={!can.delete} onClick={() => setDeleting({ type: "sub", item: s })} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${s.name}`}>
                       <Icon name="trash" size={15} />
                     </button>
                   </li>
                 ))}
               </ul>
-              <button onClick={() => setEditSub({ category: c.id })} className="flex w-full items-center gap-2 px-4 py-3 text-sm font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-900">
+              <button hidden={!can.add} onClick={() => setEditSub({ category: c.id })} className="flex w-full items-center gap-2 px-4 py-3 text-sm font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-900">
                 <Icon name="plus" size={15} /> Add sub-category
               </button>
             </section>

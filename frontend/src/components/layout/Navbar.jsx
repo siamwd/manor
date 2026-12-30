@@ -71,17 +71,17 @@ export default function Navbar() {
         )}
         onMouseLeave={() => setMega(null)}
       >
-        <div className={cls("container-x flex items-center gap-6 transition-[height] duration-300", scrolled ? "h-14 lg:h-16" : "h-16 lg:h-[76px]")}>
+        <div className={cls("container-x flex items-center gap-6 transition-[height] duration-300", scrolled ? "h-14 lg:h-16" : "h-16 lg:h-[82px]")}>
           <button className="-ml-2 rounded-full p-2 transition hover:bg-cream lg:hidden" onClick={() => setMobile(true)} aria-label="Open menu">
             <Icon name="menu" size={22} />
           </button>
 
           <Link to="/" className="flex items-center gap-2.5 max-lg:absolute max-lg:left-1/2 max-lg:-translate-x-1/2" aria-label="MANOR home">
             <img src="/Manor.png" alt="" className="h-8 w-8 object-contain lg:h-9 lg:w-9" />
-            <span className="font-display text-[24px] leading-none font-semibold tracking-[0.16em] lg:text-[28px]">MANOR</span>
+            <span className="font-display text-[28px] leading-none font-semibold tracking-[0.16em] lg:text-[34px]">MANOR</span>
           </Link>
 
-          <nav className="ml-8 hidden h-full items-center gap-0.5 lg:flex" aria-label="Main">
+          <nav className="ml-8 hidden h-full items-center gap-1 lg:flex" aria-label="Main">
             <NavItem to="/shop?sort=newest" onEnter={() => setMega(null)}>
               New In
             </NavItem>
@@ -108,14 +108,14 @@ export default function Navbar() {
               className="hidden items-center gap-2 rounded-full p-2 transition hover:bg-cream sm:flex"
             >
               <Icon name="user" size={20} />
-              {user && <span className="hidden max-w-[90px] truncate pr-1 text-[13px] text-ink-soft xl:inline">Hi, {user.first_name || user.username}</span>}
+              {user && <span className="hidden max-w-[100px] truncate pr-1 text-[14px] text-ink-soft xl:inline">Hi, {user.first_name || user.username}</span>}
             </Link>
             <Link to="/wishlist" aria-label="Wishlist" className="relative hidden rounded-full p-2 transition hover:bg-cream sm:block">
               <Icon name="heart" size={20} />
               {wishlist.count > 0 && <Badge>{wishlist.count}</Badge>}
             </Link>
-            <button onClick={() => setOpen(true)} aria-label={`Bag, ${count} items`} className="relative rounded-full p-2 transition hover:bg-cream">
-              <Icon name="bag" size={20} />
+            <button onClick={() => setOpen(true)} aria-label={`Bag, ${count} items`} className="relative rounded-full p-2.5 transition hover:bg-cream">
+              <Icon name="bag" size={24} />
               {count > 0 && <Badge>{count}</Badge>}
             </button>
           </div>
@@ -200,7 +200,7 @@ function NavItem({ to, children, onEnter, active, className = "" }) {
       onMouseEnter={onEnter}
       className={({ isActive }) =>
         cls(
-          "relative flex h-full items-center px-3.5 text-[14.5px] font-medium text-ink-soft transition-colors hover:text-ink",
+          "relative flex h-full items-center px-4 text-[16px] font-medium text-ink-soft transition-colors hover:text-ink",
           "after:absolute after:bottom-[22%] after:left-3.5 after:right-3.5 after:h-px after:origin-left after:scale-x-0 after:bg-ink after:transition-transform after:duration-300 hover:after:scale-x-100",
           (active || (isActive && !to.includes("?"))) && "text-ink after:scale-x-100",
           className,
@@ -214,15 +214,19 @@ function NavItem({ to, children, onEnter, active, className = "" }) {
 
 function IconButton({ icon, label, onClick }) {
   return (
-    <button onClick={onClick} aria-label={label} className="rounded-full p-2 transition hover:bg-cream">
-      <Icon name={icon} size={20} />
+    <button
+      onClick={onClick}
+      aria-label={label}
+      className="rounded-full border border-line bg-cream/70 p-2.5 text-ink transition-all duration-300 hover:-translate-y-0.5 hover:border-bronze/40 hover:bg-white hover:text-bronze-dark hover:shadow-[0_8px_20px_-14px_rgba(124,90,55,.7)]"
+    >
+      <Icon name={icon} size={22} />
     </button>
   );
 }
 
 function Badge({ children }) {
   return (
-    <span className="absolute top-0.5 right-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-bronze px-1 text-[10px] font-semibold text-white ring-2 ring-white">
+    <span className="absolute top-0 right-0 flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-bronze px-1 text-[11px] font-semibold text-white ring-2 ring-white">
       {children}
     </span>
   );

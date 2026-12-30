@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth, useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import { Spinner } from "../components/ui/Primitives";
 import api, { API_URL, BACKEND_ORIGIN, errorMessage, toFormData } from "../lib/api";
@@ -12,6 +13,8 @@ import { Confirm, Field, Modal, PageHeader, SwitchCell, Toggle } from "./ui";
 
 export default function Settings() {
   const { config } = useStore();
+  const { user } = useAuth();
+  const homepage = useCan("homepage");
   return (
     <div>
       <PageHeader title="Settings" subtitle="Payment options, subscribers and store information." />
@@ -24,7 +27,7 @@ export default function Settings() {
                 <h2 className="text-sm font-semibold">Delivery</h2>
                 <p className="text-xs text-slate-500">Charges and the free-delivery amount.</p>
               </div>
-              <Link to="/dashboard/home-page" className="d-btn-ghost">
+              <Link hidden={!homepage.view} to="/dashboard/home-page" className="d-btn-ghost">
                 <Icon name="edit" size={15} /> Edit
               </Link>
             </div>
@@ -42,7 +45,7 @@ export default function Settings() {
             </dl>
           </section>
           <Subscribers />
-          <section className="card p-5">
+          <section hidden={!user.is_superuser} className="card p-5">
             <h2 className="text-sm font-semibold">Developer</h2>
             <p className="mb-4 text-xs text-slate-500">Useful links for managing the backend.</p>
             <div className="flex flex-wrap gap-2">
@@ -77,6 +80,7 @@ function methodNote(m) {
 }
 
 function PaymentMethods() {
+  const can = useCan("settings");
   const { data: methods, setData, reload } = useApi("/payment-methods/", { initial: [] });
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -137,7 +141,7 @@ function PaymentMethods() {
           <h2 className="text-sm font-semibold">Payment methods</h2>
           <p className="text-xs text-slate-500">Shown to customers at checkout.</p>
         </div>
-        <button onClick={() => setEditing({ ...EMPTY_METHOD })} className="d-btn-ghost">
+        <button hidden={!can.add} onClick={() => setEditing({ ...EMPTY_METHOD })} className="d-btn-ghost">
           <Icon name="plus" size={15} /> Add
         </button>
       </div>
@@ -162,11 +166,11 @@ function PaymentMethods() {
                         </p>
                       )}
                     </div>
-                    <SwitchCell checked={m.is_active} onChange={(v) => toggle(m, v)} label={`Enable ${m.name}`} />
-                    <button onClick={() => setEditing({ ...EMPTY_METHOD, ...m, description: m.description || "" })} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={`Edit ${m.name}`}>
+                    <SwitchCell disabled={!can.change} checked={m.is_active} onChange={(v) => toggle(m, v)} label={`Enable ${m.name}`} />
+                    <button hidden={!can.change} onClick={() => setEditing({ ...EMPTY_METHOD, ...m, description: m.description || "" })} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={`Edit ${m.name}`}>
                       <Icon name="edit" size={15} />
                     </button>
-                    <button onClick={() => setDeleting(m)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${m.name}`}>
+                    <button hidden={!can.delete} onClick={() => setDeleting(m)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${m.name}`}>
                       <Icon name="trash" size={15} />
                     </button>
                   </li>
@@ -276,6 +280,7 @@ function PaymentMethods() {
 }
 
 function Subscribers() {
+  const can = useCan("settings");
   const { data: subs, setData } = useApi("/subscribers/", { initial: [] });
   const toast = useToast();
 
@@ -312,7 +317,7 @@ function Subscribers() {
           <li key={s.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
             <span className="flex-1 truncate">{s.email}</span>
             <span className="text-xs text-slate-400">{date(s.created_at)}</span>
-            <button onClick={() => remove(s)} className="rounded p-1 text-slate-400 hover:text-red-600" aria-label={`Remove ${s.email}`}>
+            <button hidden={!can.delete} onClick={() => remove(s)} className="rounded p-1 text-slate-400 hover:text-red-600" aria-label={`Remove ${s.email}`}>
               <Icon name="x" size={14} />
             </button>
           </li>

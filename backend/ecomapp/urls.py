@@ -22,6 +22,8 @@ from .views import (
     store_config,
     AnnouncementViewSet,
     PromoBannerViewSet,
+    HomeSectionViewSet,
+    RoleViewSet,
 )
 
 router = DefaultRouter()
@@ -40,6 +42,8 @@ router.register("subscribers", SubscriberViewSet)
 router.register("contact", ContactMessageViewSet)
 router.register("announcements", AnnouncementViewSet, basename="announcement")
 router.register("promos", PromoBannerViewSet, basename="promo")
+router.register("home-sections", HomeSectionViewSet, basename="homesection")
+router.register("roles", RoleViewSet, basename="role")
 router.register("cart", CartViewSet, basename="cart")
 router.register("cart-items", CartItemViewSet, basename="cartitem")
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import api, { errorMessage } from "../lib/api";
 import { useApi } from "../lib/hooks";
@@ -7,6 +8,7 @@ import { useToast } from "../context/ToastContext";
 import { Confirm, PageHeader } from "./ui";
 
 export default function Messages() {
+  const can = useCan("messages");
   const { data: messages, setData, loading } = useApi("/contact/", { initial: [] });
   const [openId, setOpenId] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -15,7 +17,7 @@ export default function Messages() {
 
   async function select(m) {
     setOpenId(m.id);
-    if (!m.is_read) {
+    if (!m.is_read && can.change) {
       setData((list) => list.map((x) => (x.id === m.id ? { ...x, is_read: true } : x)));
       api.patch(`/contact/${m.id}/`, { is_read: true }).catch(() => {});
     }
@@ -68,7 +70,7 @@ export default function Messages() {
                   <a href={`mailto:${open.email}?subject=Re: ${encodeURIComponent(open.subject || "Your message to MANOR")}`} className="d-btn-primary">
                     <Icon name="mail" size={16} /> Reply
                   </a>
-                  <button onClick={() => setDeleting(open)} className="d-btn-ghost px-2.5" aria-label="Delete message">
+                  <button hidden={!can.delete} onClick={() => setDeleting(open)} className="d-btn-ghost px-2.5" aria-label="Delete message">
                     <Icon name="trash" size={16} />
                   </button>
                 </div>

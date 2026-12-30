@@ -118,15 +118,16 @@ export function Toggle({ checked, onChange, label, description }) {
   );
 }
 
-export function SwitchCell({ checked, onChange, label }) {
+export function SwitchCell({ checked, onChange, label, disabled = false }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cls("relative h-5 w-9 rounded-full transition", checked ? "bg-emerald-500" : "bg-slate-200")}
+      className={cls("relative h-5 w-9 rounded-full transition disabled:cursor-not-allowed disabled:opacity-50", checked ? "bg-emerald-500" : "bg-slate-200")}
     >
       <span className={cls("absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all", checked ? "left-[18px]" : "left-0.5")} />
     </button>

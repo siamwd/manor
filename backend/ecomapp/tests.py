@@ -7,9 +7,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from rest_framework.test import APITestCase
 
-from accounts.models import Profile
+from accounts.models import Profile, Role
+from accounts.roles import ALL_PERMISSIONS
 
-from .models import Announcement, Category, Coupon, Order, PaymentMethod, Product, StoreSettings, SubCategory
+from .models import Announcement, Category, Coupon, HomeSection, Order, PaymentMethod, Product, StoreSettings, SubCategory
 
 MEDIA = tempfile.mkdtemp()
 GIF = (
@@ -46,7 +47,7 @@ class StoreTests(APITestCase):
         )
         self.user = User.objects.create_user("buyer", "buyer@example.com", "s3cret-pass!")
         Profile.objects.create(user=self.user, phone="01711111111")
-        self.admin = User.objects.create_user("boss", "boss@example.com", "admin-pass!", is_staff=True)
+        self.admin = User.objects.create_user("boss", "boss@example.com", "admin-pass!", is_staff=True, is_superuser=True)
 
     def checkout(self, **overrides):
         payload = {
@@ -199,6 +200,181 @@ class StoreTests(APITestCase):
         self.product.stock = 5
         self.product.save()
         self.assertEqual(Decimal(self.checkout().data["delivery_charge"]), Decimal("80"))
+
+    def test_store_settings_accept_youtube_video_url(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.patch(
+            "/api/store-config/",
+            {"youtube_video_url": "https://youtu.be/abcdefghijk"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["youtube_video_url"], "https://youtu.be/abcdefghijk")
+
+        response = self.client.patch(
+            "/api/store-config/",
+            {"youtube_video_url": "https://example.com/watch?v=abcdefghijk"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    # ---- roles ----
+
+    def make_staff(self, *permissions, name="helper"):
+        role = Role.objects.create(name=f"Role {name}", permissions=list(permissions))
+        user = User.objects.create_user(name, f"{name}@example.com", "staff-pass!", is_staff=True)
+        Profile.objects.create(user=user, role=role)
+        return user
+
+    def test_role_limits_product_actions(self):
+        url = f"/api/products/{self.product.id}/"
+        new = {"name": "New", "price": 100, "category": self.sub.id}
+
+        def post():
+            image = SimpleUploadedFile("n.gif", GIF, content_type="image/gif")
+            return self.client.post("/api/products/", {**new, "image": image}).status_code
+
+        self.client.force_authenticate(self.make_staff("products.view", "products.add"))
+        self.assertEqual(post(), 201)
+        self.assertEqual(self.client.patch(url, {"price": 1}).status_code, 403)
+        self.assertEqual(self.client.delete(url).status_code, 403)
+
+        self.client.force_authenticate(self.make_staff("products.view", "products.delete", name="deleter"))
+        self.assertEqual(post(), 403)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_staff_without_role_or_area_is_locked_out(self):
+        order_id = self.checkout().data["id"]
+        no_role = User.objects.create_user("norole", "n@example.com", "staff-pass!", is_staff=True)
+        for user in (no_role, self.make_staff("products.view")):
+            self.client.force_authenticate(user)
+            for url in ("dashboard/stats", "dashboard/customers", "coupons", "contact", "subscribers", "reviews", "roles", "order-payments"):
+                self.assertEqual(self.client.get(f"/api/{url}/").status_code, 403, url)
+            self.assertEqual(self.client.get("/api/orders/").data, [])
+            self.assertEqual(self.client.get("/api/order-items/").data, [])
+            self.assertEqual(self.client.patch(f"/api/orders/{order_id}/", {"status": "delivered"}).status_code, 403)
+            self.assertEqual(self.client.post(f"/api/orders/{order_id}/cancel/").status_code, 404)
+            self.assertEqual(self.client.patch("/api/store-config/", {"delivery_charge_inside": 1}).status_code, 403)
+            for url in ("categories", "carousels", "promos", "announcements", "home-sections", "payment-methods", "home-sections/reorder"):
+                self.assertEqual(self.client.post(f"/api/{url}/", {}).status_code, 403, url)
+
+    def test_order_viewer_cannot_change_orders(self):
+        order_id = self.checkout().data["id"]
+        self.client.force_authenticate(self.make_staff("orders.view"))
+        self.assertEqual(len(self.client.get("/api/orders/").data), 1)
+        self.assertEqual(self.client.patch(f"/api/orders/{order_id}/", {"status": "delivered"}).status_code, 403)
+        self.assertEqual(self.client.post(f"/api/orders/{order_id}/cancel/").status_code, 403)
+
+    def test_deleting_category_needs_product_delete_too(self):
+        self.client.force_authenticate(self.make_staff("categories.view", "categories.delete"))
+        self.assertEqual(self.client.delete(f"/api/categories/{self.sub.category_id}/").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/subcategory/{self.sub.id}/").status_code, 403)
+        empty = Category.objects.create(name="Empty")
+        self.assertEqual(self.client.delete(f"/api/categories/{empty.id}/").status_code, 204)
+
+    def test_owner_grants_changes_and_revokes_access(self):
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.post("/api/roles/", {"name": "X", "permissions": ["nope.view"]}, format="json").status_code, 400)
+        res = self.client.post("/api/roles/", {"name": "Adder", "permissions": ["coupons.add"]}, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data["permissions"], ["coupons.view", "coupons.add"])
+        role = res.data["id"]
+        url = f"/api/dashboard/customers/{self.user.id}/"
+        self.assertEqual(self.client.patch(url, {"role": 9999}, format="json").status_code, 400)
+        self.assertTrue(self.client.patch(url, {"role": role}, format="json").data["is_staff"])
+        self.assertEqual([r["name"] for r in self.client.get("/api/roles/").data], ["Adder", "Manager"])
+        self.assertEqual(self.client.delete(f"/api/roles/{role}/").status_code, 400)
+
+        # Use a real token to prove revoking takes effect without a new login.
+        token = self.client.post("/api/auth/login/", {"identifier": "buyer", "password": "s3cret-pass!"}).data
+        self.assertEqual(token["user"]["permissions"], ["coupons.view", "coupons.add"])
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {token['access']}"}
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/coupons/", **auth).status_code, 200)
+        self.client.force_authenticate(self.admin)
+        self.assertFalse(self.client.patch(url, {"role": None}, format="json").data["is_staff"])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/coupons/", **auth).status_code, 403)
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.delete(f"/api/roles/{role}/").status_code, 204)
+
+    def test_staff_cannot_escalate_or_block_other_staff(self):
+        staff = self.make_staff(*ALL_PERMISSIONS)
+        other = self.make_staff("products.view", name="other")
+        self.client.force_authenticate(staff)
+        self.assertEqual(self.client.post("/api/roles/", {"name": "X", "permissions": ["orders.view"]}, format="json").status_code, 403)
+        for target, body in ((self.user, {"role": staff.profile.role_id}), (other, {"is_active": False}), (self.admin, {"is_active": False})):
+            self.assertEqual(self.client.patch(f"/api/dashboard/customers/{target.id}/", body, format="json").status_code, 403)
+        res = self.client.patch(f"/api/dashboard/customers/{self.user.id}/", {"is_active": False, "is_staff": True}, format="json")
+        self.assertEqual((res.data["is_active"], res.data["is_staff"]), (False, False))
+
+    # ---- home page sections ----
+
+    def make_product(self, name, **extra):
+        return Product.objects.create(name=name, category=self.sub, image="products/a.gif", price=100, stock=1, **extra)
+
+    def section_names(self, section_id):
+        return [p["name"] for p in self.client.get(f"/api/home-sections/{section_id}/products/").data]
+
+    def test_home_sections_are_seeded_in_original_order(self):
+        kinds = [s["kind"] for s in self.client.get("/api/home-sections/").data]
+        self.assertEqual(
+            kinds,
+            ["marquee", "categories", "new_arrivals", "promos", "flash_sale", "best_sellers", "video", "features", "newsletter"],
+        )
+
+    def test_home_section_limit_and_hand_picked_products(self):
+        a, b = self.make_product("A"), self.make_product("B")
+        hidden = self.make_product("Hidden", is_available=False)
+        best = HomeSection.objects.get(kind="best_sellers")
+        url = f"/api/home-sections/{best.id}/"
+        self.assertEqual(len(self.section_names(best.id)), 3)
+
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.patch(url, {"limit": 2}, format="json").status_code, 200)
+        self.assertEqual(len(self.section_names(best.id)), 2)
+        self.assertEqual(self.client.patch(url, {"limit": 0}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"source": "manual"}, format="json").status_code, 400)
+        res = self.client.patch(url, {"source": "manual", "product_ids": [b.id, hidden.id, a.id, b.id, 99999]}, format="json")
+        self.assertEqual(res.data["product_ids"], [b.id, hidden.id, a.id])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.section_names(best.id), ["B", "A"])
+
+    def test_new_arrivals_falls_back_to_newest(self):
+        section = HomeSection.objects.get(kind="new_arrivals")
+        self.assertEqual(self.section_names(section.id), ["Oxford Shirt"])
+        self.make_product("Fresh", is_new_arrival=True)
+        self.assertEqual(self.section_names(section.id), ["Fresh"])
+
+    def test_custom_home_section_create_reorder_delete(self):
+        payload = {"title": "Winter", "source": "category", "category": self.sub.category_id}
+        self.assertEqual(self.client.post("/api/home-sections/", payload, format="json").status_code, 401)
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.post("/api/home-sections/", payload, format="json").status_code, 403)
+        self.assertEqual(self.client.post("/api/home-sections/reorder/", {"ids": []}, format="json").status_code, 403)
+
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.post("/api/home-sections/", {"title": "Winter"}, format="json").status_code, 400)
+        res = self.client.post("/api/home-sections/", payload, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        winter = res.data["id"]
+        self.assertEqual(res.data["kind"], "custom")
+        self.assertEqual(self.section_names(winter), ["Oxford Shirt"])
+
+        ids = [s["id"] for s in self.client.get("/api/home-sections/").data]
+        self.assertEqual(ids[-1], winter)
+        ids = [winter] + ids[:-1]
+        self.assertEqual(self.client.post("/api/home-sections/reorder/", {"ids": ids[1:]}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/home-sections/reorder/", {"ids": ids}, format="json").status_code, 200)
+        self.assertEqual([s["id"] for s in self.client.get("/api/home-sections/").data], ids)
+
+        self.client.patch(f"/api/home-sections/{winter}/", {"is_active": False}, format="json")
+        public = [s["id"] for s in self.client.get("/api/home-sections/", {"public": 1}).data]
+        self.assertNotIn(winter, public)
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(f"/api/home-sections/{winter}/products/").status_code, 404)
+
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.delete(f"/api/home-sections/{ids[1]}/").status_code, 400)
+        self.assertEqual(self.client.delete(f"/api/home-sections/{winter}/").status_code, 204)
 
     def test_only_active_announcements_are_public(self):
         Announcement.objects.all().delete()

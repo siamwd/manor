@@ -5,13 +5,16 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models.deletion import ProtectedError
-from django.db.models import Count, F, Prefetch, Q, Sum
+from django.db.models import Count, F, Max, Prefetch, Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+
+from accounts.models import Profile, Role
+from accounts.roles import AREAS, has_access
 
 from .models import (
     Carousle,
@@ -31,10 +34,11 @@ from .models import (
     Subscriber,
     Announcement,
     PromoBanner,
+    HomeSection,
     StoreSettings,
 )
 from .payments import get_gateway
-from .permissions import IsAdminOrReadOnly, IsStaff
+from .permissions import IsOwner, area, requires
 from .serializers import (
     CarousleSerializer,
     CartItemSerializer,
@@ -53,12 +57,24 @@ from .serializers import (
     SubscriberSerializer,
     AnnouncementSerializer,
     PromoBannerSerializer,
+    HomeSectionSerializer,
+    RoleSerializer,
     StoreSettingsSerializer,
 )
 
 
-def is_staff(request):
-    return bool(request.user and request.user.is_authenticated and request.user.is_staff)
+def can(request, permission):
+    return has_access(request.user, permission)
+
+
+def delete_would_remove_products(request, products):
+    """Deleting a category also deletes its products, so that needs its own permission."""
+    if can(request, "products.delete") or not products.exists():
+        return None
+    return Response(
+        {"detail": "This contains products, and your role cannot delete products."},
+        status=status.HTTP_403_FORBIDDEN,
+    )
 
 
 def product_queryset():
@@ -85,11 +101,11 @@ def delivery_charge_for(zone, subtotal):
 
 class CategoryViewSet(viewsets.ModelViewSet):
     serializer_class = CategorySerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [area("categories", public_read=True)]
 
     def get_queryset(self):
         qs = Category.objects.prefetch_related("subcategories")
-        if not is_staff(self.request):
+        if not can(self.request, "categories.view"):
             qs = qs.filter(is_active=True)
         return qs
 
@@ -99,6 +115,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
         if lookup and not str(lookup).isdigit():
             return get_object_or_404(qs, slug=lookup)
         return super().get_object()
+
+    def destroy(self, request, *args, **kwargs):
+        products = Product.objects.filter(category__category=self.get_object())
+        return delete_would_remove_products(request, products) or super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["get"], url_path="products")
     def products(self, request, pk=None):
@@ -121,7 +141,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
 class SubCategoryViewswt(viewsets.ModelViewSet):
     queryset = SubCategory.objects.select_related("category")
     serializer_class = SubCategorySerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [area("categories", public_read=True)]
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -129,6 +149,10 @@ class SubCategoryViewswt(viewsets.ModelViewSet):
         if category:
             qs = qs.filter(category_id=category)
         return qs
+
+    def destroy(self, request, *args, **kwargs):
+        products = Product.objects.filter(category=self.get_object())
+        return delete_would_remove_products(request, products) or super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["get"], url_path="products")
     def products(self, request, pk=None):
@@ -147,14 +171,14 @@ class SubCategoryViewswt(viewsets.ModelViewSet):
 
 class ProductViewSet(viewsets.ModelViewSet):
     serializer_class = ProductSerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [area("products", public_read=True)]
 
     def get_queryset(self):
         qs = product_queryset()
         p = self.request.query_params
 
         # Hidden products are visible to staff only (unless they ask otherwise).
-        if not is_staff(self.request) or p.get("public") == "1":
+        if not can(self.request, "products.view") or p.get("public") == "1":
             qs = qs.filter(is_available=True)
 
         if p.get("search"):
@@ -214,7 +238,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     def get_object(self):
         lookup = self.kwargs.get("pk")
         qs = product_queryset()
-        if not is_staff(self.request):
+        if not can(self.request, "products.view"):
             qs = qs.filter(is_available=True)
         if lookup and not str(lookup).isdigit():
             return get_object_or_404(qs, slug=lookup)
@@ -268,7 +292,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         detail=True,
         methods=["delete"],
         url_path=r"images/(?P<image_id>\d+)",
-        permission_classes=[IsStaff],
+        permission_classes=[requires("products.change")],
     )
     def delete_image(self, request, pk=None, image_id=None):
         image = get_object_or_404(ProductImage, pk=image_id, product_id=pk)
@@ -286,7 +310,7 @@ class ReviewViewSet(
 
     queryset = Review.objects.select_related("user", "product")
     serializer_class = ReviewSerializer
-    permission_classes = [IsStaff]
+    permission_classes = [area("reviews")]
 
     def perform_update(self, serializer):
         approved = self.request.data.get("is_approved")
@@ -298,11 +322,11 @@ class ReviewViewSet(
 
 class CarousleViewSet(viewsets.ModelViewSet):
     serializer_class = CarousleSerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [area("banners", public_read=True)]
 
     def get_queryset(self):
         qs = Carousle.objects.all()
-        if not is_staff(self.request):
+        if not can(self.request, "banners.view"):
             qs = qs.filter(is_active=True)
         return qs
 
@@ -320,7 +344,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         if self.action in ("create", "track"):
             return [AllowAny()]
         if self.action in ("partial_update", "update", "destroy"):
-            return [IsStaff()]
+            return [area("orders")()]
         return [IsAuthenticated()]
 
     def get_queryset(self):
@@ -328,7 +352,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             Prefetch("items", queryset=Orderitem.objects.select_related("product"))
         )
         user = self.request.user
-        if not (user.is_authenticated and user.is_staff) or self.request.query_params.get("mine"):
+        if not has_access(user, "orders.view") or self.request.query_params.get("mine"):
             qs = qs.filter(user=user) if user.is_authenticated else qs.none()
         p = self.request.query_params
         if p.get("status"):
@@ -500,7 +524,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         order = self.get_object()
-        if order.user_id != request.user.id and not request.user.is_staff:
+        if order.user_id != request.user.id and not can(request, "orders.change"):
             return Response(status=status.HTTP_403_FORBIDDEN)
         if order.status not in ("pending", "confirmed"):
             return Response(
@@ -519,14 +543,14 @@ class OrderItemViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = Orderitem.objects.select_related("order", "product")
-        if self.request.user.is_staff:
+        if can(self.request, "orders.view"):
             return qs
         return qs.filter(order__user=self.request.user)
 
 
 class PaymentMethodViewSet(viewsets.ModelViewSet):
     serializer_class = PaymentMethodSerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [area("settings", public_read=True)]
 
     def destroy(self, request, *args, **kwargs):
         try:
@@ -539,7 +563,7 @@ class PaymentMethodViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = PaymentMethod.objects.all()
-        if not is_staff(self.request):
+        if not can(self.request, "settings.view"):
             qs = qs.filter(is_active=True)
         return qs
 
@@ -547,13 +571,13 @@ class PaymentMethodViewSet(viewsets.ModelViewSet):
 class OrderPaymentViewSet(viewsets.ModelViewSet):
     queryset = Orderpayment.objects.all()
     serializer_class = OrderPaymentSerializer
-    permission_classes = [IsStaff]
+    permission_classes = [area("orders")]
 
 
 class CouponViewSet(viewsets.ModelViewSet):
     queryset = Coupon.objects.all()
     serializer_class = CouponSerializer
-    permission_classes = [IsStaff]
+    permission_classes = [area("coupons")]
 
     @action(detail=False, methods=["post"], permission_classes=[AllowAny])
     def apply(self, request):
@@ -586,7 +610,7 @@ class SubscriberViewSet(
     serializer_class = SubscriberSerializer
 
     def get_permissions(self):
-        return [AllowAny()] if self.action == "create" else [IsStaff()]
+        return [AllowAny()] if self.action == "create" else [area("settings")()]
 
     def create(self, request, *args, **kwargs):
         email = str(request.data.get("email", "")).strip().lower()
@@ -604,7 +628,7 @@ class ContactMessageViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
     def get_permissions(self):
-        return [AllowAny()] if self.action == "create" else [IsStaff()]
+        return [AllowAny()] if self.action == "create" else [area("messages")()]
 
     def perform_update(self, serializer):
         serializer.save(is_read=str(self.request.data.get("is_read", True)).lower() in ("1", "true"))
@@ -619,6 +643,7 @@ def store_config_payload():
         "free_shipping_threshold": store.free_shipping_threshold,
         "support_phone": store.support_phone,
         "support_email": store.support_email,
+        "youtube_video_url": store.youtube_video_url,
         "announcements": AnnouncementSerializer(
             Announcement.objects.filter(is_active=True), many=True
         ).data,
@@ -629,7 +654,7 @@ def store_config_payload():
 @permission_classes([AllowAny])
 def store_config(request):
     if request.method == "PATCH":
-        if not is_staff(request):
+        if not can(request, "homepage.change"):
             return Response(status=status.HTTP_403_FORBIDDEN)
         serializer = StoreSettingsSerializer(StoreSettings.load(), data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -639,24 +664,108 @@ def store_config(request):
 
 class AnnouncementViewSet(viewsets.ModelViewSet):
     serializer_class = AnnouncementSerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [area("homepage", public_read=True)]
 
     def get_queryset(self):
         qs = Announcement.objects.all()
-        if not is_staff(self.request):
+        if not can(self.request, "homepage.view"):
             qs = qs.filter(is_active=True)
         return qs
 
 
 class PromoBannerViewSet(viewsets.ModelViewSet):
     serializer_class = PromoBannerSerializer
-    permission_classes = [IsAdminOrReadOnly]
+    permission_classes = [area("homepage", public_read=True)]
 
     def get_queryset(self):
         qs = PromoBanner.objects.all()
-        if not is_staff(self.request):
+        if not can(self.request, "homepage.view"):
             qs = qs.filter(is_active=True)
         return qs
+
+
+def home_section_products(section):
+    """Visible products of a home section, in display order."""
+    qs = product_queryset().filter(is_available=True)
+    limit = section.limit
+    newest = qs.order_by("-created_at", "-id")
+    on_sale = qs.filter(discount_price__isnull=False, discount_price__lt=F("price"))
+    popular = qs.annotate(sold=Sum("orderitem__quantity")).order_by(
+        F("sold").desc(nulls_last=True), "-created_at", "-id"
+    )
+
+    if section.source == "manual":
+        found = {p.id: p for p in qs.filter(id__in=section.product_ids)}
+        return [found[pk] for pk in section.product_ids if pk in found]
+    if section.source == "category":
+        return list(qs.filter(category__category_id=section.category_id)[:limit]) if section.category_id else []
+    if section.source == "newest":
+        return list(newest[:limit])
+    if section.source == "popular":
+        return list(popular[:limit])
+    if section.source == "on_sale":
+        return list(on_sale[:limit])
+    if section.source == "featured":
+        return list(qs.filter(is_featured=True)[:limit])
+
+    # Automatic: flagged products first choice, sensible fallback otherwise.
+    if section.kind == "new_arrivals":
+        return list(qs.filter(is_new_arrival=True)[:limit]) or list(newest[:limit])
+    if section.kind == "flash_sale":
+        return list(qs.filter(is_flash_sale=True)[:limit]) or list(on_sale[:limit])
+    if section.kind == "best_sellers":
+        return list(popular[:limit])
+    return []
+
+
+class HomeSectionViewSet(viewsets.ModelViewSet):
+    serializer_class = HomeSectionSerializer
+    permission_classes = [area("homepage", public_read=True)]
+
+    def get_queryset(self):
+        qs = HomeSection.objects.select_related("category")
+        if not can(self.request, "homepage.view") or self.request.query_params.get("public") == "1":
+            qs = qs.filter(is_active=True)
+        return qs
+
+    def perform_create(self, serializer):
+        last = HomeSection.objects.aggregate(last=Max("order"))["last"]
+        serializer.save(kind=HomeSection.CUSTOM, order=0 if last is None else last + 1)
+
+    def destroy(self, request, *args, **kwargs):
+        section = self.get_object()
+        if section.kind != HomeSection.CUSTOM:
+            return Response(
+                {"detail": "Built-in sections can be hidden but not deleted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        section.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["get"])
+    def products(self, request, pk=None):
+        products = home_section_products(self.get_object())
+        return Response(ProductSerializer(products, many=True, context={"request": request}).data)
+
+    @action(detail=False, methods=["post"], permission_classes=[requires("homepage.change")])
+    def reorder(self, request):
+        """Save the display order: {"ids": [3, 1, 2]} must list every section once."""
+        ids = request.data.get("ids")
+        with transaction.atomic():
+            sections = {s.id: s for s in HomeSection.objects.select_for_update()}
+            if (
+                not isinstance(ids, list)
+                or not all(type(pk) is int for pk in ids)
+                or sorted(ids) != sorted(sections)
+            ):
+                return Response(
+                    {"detail": "The section list has changed. Please reload and try again."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            for position, pk in enumerate(ids):
+                sections[pk].order = position
+            HomeSection.objects.bulk_update(sections.values(), ["order"])
+        return Response(self.get_serializer(self.get_queryset(), many=True).data)
 
 
 # =========================================================
@@ -689,7 +798,7 @@ class CartItemViewSet(viewsets.ModelViewSet):
 
 
 @api_view(["GET"])
-@permission_classes([IsStaff])
+@permission_classes([requires("overview.view")])
 def dashboard_stats(request):
     try:
         days = max(7, min(int(request.query_params.get("days", 30)), 365))
@@ -814,11 +923,22 @@ def dashboard_stats(request):
     )
 
 
+def access_payload(user):
+    role = getattr(getattr(user, "profile", None), "role", None)
+    return {
+        "is_active": user.is_active,
+        "is_staff": user.is_staff,
+        "is_superuser": user.is_superuser,
+        "role": role.id if role else None,
+        "role_name": role.name if role else None,
+    }
+
+
 @api_view(["GET"])
-@permission_classes([IsStaff])
+@permission_classes([requires("customers.view")])
 def dashboard_customers(request):
     search = request.query_params.get("search", "").strip()
-    users = User.objects.select_related("profile").annotate(
+    users = User.objects.select_related("profile__role").annotate(
         order_count=Count("order", distinct=True),
         spent=Sum("order__total", filter=~Q(order__status="cancelled")),
     )
@@ -840,8 +960,7 @@ def dashboard_customers(request):
                 "name": u.get_full_name() or u.username,
                 "email": u.email,
                 "phone": profile.phone if profile else None,
-                "is_staff": u.is_staff,
-                "is_active": u.is_active,
+                **access_payload(u),
                 "date_joined": u.date_joined,
                 "last_login": u.last_login,
                 "order_count": u.order_count,
@@ -852,21 +971,59 @@ def dashboard_customers(request):
 
 
 @api_view(["PATCH"])
-@permission_classes([IsStaff])
+@permission_classes([requires("customers.change")])
 def dashboard_customer_update(request, pk):
-    user = get_object_or_404(User, pk=pk)
+    """Block/unblock an account ("is_active") or, for owners, set its "role" (null removes access)."""
+    user = get_object_or_404(User.objects.select_related("profile__role"), pk=pk)
     if user == request.user:
         return Response(
             {"detail": "You cannot change your own account here."},
             status=status.HTTP_400_BAD_REQUEST,
         )
-    for field in ("is_active", "is_staff"):
-        if field in request.data:
-            if field == "is_staff" and not request.user.is_superuser:
-                return Response(
-                    {"detail": "Only a superuser can change staff access."},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-            setattr(user, field, str(request.data[field]).lower() in ("1", "true"))
-    user.save()
-    return Response({"id": user.id, "is_active": user.is_active, "is_staff": user.is_staff})
+    owner = request.user.is_superuser
+    if not owner and ("role" in request.data or user.is_staff or user.is_superuser):
+        return Response({"detail": IsOwner.message}, status=status.HTTP_403_FORBIDDEN)
+
+    if "role" in request.data:
+        if user.is_superuser:
+            return Response(
+                {"detail": "This account is an owner and always has full access."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        role_id = request.data["role"]
+        role = None
+        if role_id not in (None, ""):
+            role = Role.objects.filter(pk=role_id).first() if str(role_id).isdigit() else None
+            if not role:
+                return Response({"role": "Choose a valid role."}, status=status.HTTP_400_BAD_REQUEST)
+        profile, _ = Profile.objects.get_or_create(user=user)
+        profile.role = role
+        profile.save(update_fields=["role"])
+        user.profile = profile
+        user.is_staff = role is not None
+    if "is_active" in request.data:
+        user.is_active = str(request.data["is_active"]).lower() in ("1", "true")
+    user.save(update_fields=["is_staff", "is_active"])
+    return Response({"id": user.id, **access_payload(user)})
+
+
+class RoleViewSet(viewsets.ModelViewSet):
+    queryset = Role.objects.annotate(
+        staff_count=Count("profiles", filter=Q(profiles__user__is_staff=True))
+    ).order_by("name")
+    serializer_class = RoleSerializer
+    permission_classes = [IsOwner]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {"detail": "Staff still have this role. Give them another role first."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    @action(detail=False, methods=["get"])
+    def catalog(self, request):
+        """Everything a role can allow."""
+        return Response([{"area": a, "label": label, "actions": acts} for a, label, acts in AREAS])

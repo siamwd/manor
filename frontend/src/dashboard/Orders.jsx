@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import { Spinner } from "../components/ui/Primitives";
 import api, { errorMessage } from "../lib/api";
@@ -113,6 +114,7 @@ export default function Orders() {
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function OrderPanel({ order, onClose, onChange }) {
+  const can = useCan("orders");
   const toast = useToast();
   const [busy, setBusy] = useState(null);
 
@@ -174,7 +176,7 @@ function OrderPanel({ order, onClose, onChange }) {
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
             <span className="d-label">Order status {busy === "status" && <Spinner className="ml-1 h-3 w-3" />}</span>
-            <select value={order.status} onChange={(e) => update({ status: e.target.value }, "status")} className="d-input">
+            <select disabled={!can.change} value={order.status} onChange={(e) => update({ status: e.target.value }, "status")} className="d-input">
               {ORDER_STATUSES.map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
@@ -184,7 +186,7 @@ function OrderPanel({ order, onClose, onChange }) {
           </label>
           <label className="block">
             <span className="d-label">Payment status {busy === "payment" && <Spinner className="ml-1 h-3 w-3" />}</span>
-            <select value={order.payment_status} onChange={(e) => update({ payment_status: e.target.value }, "payment")} className="d-input">
+            <select disabled={!can.change} value={order.payment_status} onChange={(e) => update({ payment_status: e.target.value }, "payment")} className="d-input">
               <option value="unpaid">Unpaid</option>
               <option value="paid">Paid</option>
               <option value="refunded">Refunded</option>
@@ -215,7 +217,7 @@ function OrderPanel({ order, onClose, onChange }) {
           ) : (
             order.payment_method_kind === "cod" && <p className="mt-2 text-xs text-slate-500">Collect {taka(order.total)} on delivery. Marked paid automatically when delivered.</p>
           )}
-          {order.payment_status === "unpaid" && order.transaction_id && (
+          {can.change && order.payment_status === "unpaid" && order.transaction_id && (
             <div className="mt-3 flex items-center justify-between gap-3">
               <p className="text-xs text-slate-500">Check the TrxID in your {order.payment_method_name} account, then confirm.</p>
               <button onClick={() => update({ payment_status: "paid", status: order.status === "pending" ? "confirmed" : order.status }, "payment")} disabled={!!busy} className="d-btn-primary shrink-0 bg-emerald-600 hover:bg-emerald-700">

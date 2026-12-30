@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import { Spinner } from "../components/ui/Primitives";
 import api, { errorMessage, toFormData } from "../lib/api";
@@ -7,17 +8,19 @@ import { useApi } from "../lib/hooks";
 import { cls, img } from "../lib/format";
 import { useStore } from "../context/StoreContext";
 import { useToast } from "../context/ToastContext";
+import HomeSections from "./HomeSections";
 import { Confirm, Field, ImageInput, Modal, PageHeader, SwitchCell, Toggle } from "./ui";
 
 export default function HomePage() {
+  const banners = useCan("banners");
   return (
     <div>
       <PageHeader
         title="Home page"
-        subtitle="Free delivery, announcements and promo banners shown on your storefront."
+        subtitle="Sections, free delivery, announcements and promo banners shown on your storefront."
         actions={
           <>
-            <Link to="/dashboard/banners" className="d-btn-ghost">
+            <Link hidden={!banners.view} to="/dashboard/banners" className="d-btn-ghost">
               <Icon name="image" size={16} /> Hero slides
             </Link>
             <a href="/" target="_blank" rel="noreferrer" className="d-btn-ghost">
@@ -27,7 +30,9 @@ export default function HomePage() {
         }
       />
       <div className="space-y-6">
+        <HomeSections />
         <DeliverySettings />
+        <HomeVideoSettings />
         <div className="grid gap-6 xl:grid-cols-2">
           <Announcements placement="topbar" title="Top announcement bar" hint="Rotating messages in the black bar above the menu." />
           <Announcements placement="marquee" title="Scrolling text strip" hint="Short phrases scrolling under the hero slider." />
@@ -38,9 +43,63 @@ export default function HomePage() {
   );
 }
 
+function HomeVideoSettings() {
+  const can = useCan("homepage");
+  const { config, loaded, reloadConfig } = useStore();
+  const toast = useToast();
+  const [videoUrl, setVideoUrl] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (loaded && videoUrl === null) setVideoUrl(config.youtube_video_url || "");
+  }, [config.youtube_video_url, loaded, videoUrl]);
+
+  if (videoUrl === null) return null;
+
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.patch("/store-config/", { youtube_video_url: videoUrl.trim() });
+      await reloadConfig();
+      toast("Homepage video saved");
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="card p-5">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Icon name="youtube" size={17} /> Homepage video
+          </h2>
+          <p className="text-xs text-slate-500">Move it up or down in Home page sections above. Visitors can play it here without leaving your store.</p>
+        </div>
+        <button hidden={!can.change} disabled={busy} className="d-btn-primary min-w-24">
+          {busy ? <Spinner /> : "Save"}
+        </button>
+      </div>
+      <Field label="YouTube video link" hint="Paste a YouTube watch, youtu.be, Shorts, or live link. Leave empty to hide the video.">
+        <input
+          type="url"
+          value={videoUrl}
+          onChange={(e) => setVideoUrl(e.target.value)}
+          placeholder="https://www.youtube.com/watch?v=..."
+          className="d-input"
+        />
+      </Field>
+    </form>
+  );
+}
+
 /* ---------------- DELIVERY ---------------- */
 
 function DeliverySettings() {
+  const can = useCan("homepage");
   const { config, reloadConfig } = useStore();
   const toast = useToast();
   const [form, setForm] = useState(null);
@@ -87,7 +146,7 @@ function DeliverySettings() {
           </h2>
           <p className="text-xs text-slate-500">Used at checkout and in every “free delivery” message on the store.</p>
         </div>
-        <button disabled={busy} className="d-btn-primary min-w-24">
+        <button hidden={!can.change} disabled={busy} className="d-btn-primary min-w-24">
           {busy ? <Spinner /> : "Save"}
         </button>
       </div>
@@ -125,6 +184,7 @@ function DeliverySettings() {
 /* ---------------- ANNOUNCEMENTS ---------------- */
 
 function Announcements({ placement, title, hint }) {
+  const can = useCan("homepage");
   const { data, setData, loading, reload } = useApi("/announcements/", { initial: [] });
   const { reloadConfig } = useStore();
   const toast = useToast();
@@ -212,10 +272,10 @@ function Announcements({ placement, title, hint }) {
         {items.map((a, i) => (
           <li key={a.id} className={cls("flex items-center gap-2 px-3 py-2.5", !a.is_active && "bg-slate-50")}>
             <div className="flex flex-col">
-              <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded p-0.5 text-slate-400 hover:text-slate-900 disabled:opacity-30" aria-label="Move up">
+              <button hidden={!can.change} onClick={() => move(i, -1)} disabled={i === 0} className="rounded p-0.5 text-slate-400 hover:text-slate-900 disabled:opacity-30" aria-label="Move up">
                 <Icon name="chevron-up" size={14} />
               </button>
-              <button onClick={() => move(i, 1)} disabled={i === items.length - 1} className="rounded p-0.5 text-slate-400 hover:text-slate-900 disabled:opacity-30" aria-label="Move down">
+              <button hidden={!can.change} onClick={() => move(i, 1)} disabled={i === items.length - 1} className="rounded p-0.5 text-slate-400 hover:text-slate-900 disabled:opacity-30" aria-label="Move down">
                 <Icon name="chevron-down" size={14} />
               </button>
             </div>
@@ -223,18 +283,18 @@ function Announcements({ placement, title, hint }) {
               <p className={cls("truncate text-sm", !a.is_active && "text-slate-400 line-through")}>{a.text}</p>
               {a.link && <p className="truncate text-xs text-slate-400">→ {a.link}</p>}
             </div>
-            <SwitchCell checked={a.is_active} onChange={(v) => patch(a, { is_active: v })} label={`Show “${a.text}”`} />
-            <button onClick={() => setEditing({ ...a })} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit">
+            <SwitchCell disabled={!can.change} checked={a.is_active} onChange={(v) => patch(a, { is_active: v })} label={`Show “${a.text}”`} />
+            <button hidden={!can.change} onClick={() => setEditing({ ...a })} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit">
               <Icon name="edit" size={15} />
             </button>
-            <button onClick={() => setDeleting(a)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
+            <button hidden={!can.delete} onClick={() => setDeleting(a)} className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete">
               <Icon name="trash" size={15} />
             </button>
           </li>
         ))}
       </ul>
 
-      <form onSubmit={add} className="mt-3 grid gap-2 sm:grid-cols-[1fr_140px_auto]">
+      <form hidden={!can.add} onSubmit={add} className="mt-3 grid gap-2 sm:grid-cols-[1fr_140px_auto]">
         <input value={text} onChange={(e) => setText(e.target.value)} maxLength={160} placeholder={placement === "topbar" ? "e.g. Eid sale — up to 50% off" : "e.g. New collection"} className="d-input" aria-label="Announcement text" />
         <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Link (optional)" className="d-input" aria-label="Link" />
         <button disabled={busy || !text.trim()} className="d-btn-primary">
@@ -277,6 +337,7 @@ function Announcements({ placement, title, hint }) {
 /* ---------------- PROMO BANNERS ---------------- */
 
 function Promos() {
+  const can = useCan("homepage");
   const { data: promos, setData, loading, reload } = useApi("/promos/", { initial: [] });
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -312,9 +373,9 @@ function Promos() {
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold">Promo banners</h2>
-          <p className="text-xs text-slate-500">Large image ads in the middle of the home page (1–3 look best). Without any, your first two categories are shown.</p>
+          <p className="text-xs text-slate-500">Large image ads (1–3 look best). Change their position in Home page sections above. Without any, your first two categories are shown.</p>
         </div>
-        <button onClick={() => setEditing({})} className="d-btn-primary">
+        <button hidden={!can.add} onClick={() => setEditing({})} className="d-btn-primary">
           <Icon name="plus" size={16} /> Add promo
         </button>
       </div>
@@ -336,12 +397,12 @@ function Promos() {
                 <span className="absolute top-2 left-2 rounded-md bg-white/90 px-2 py-0.5 text-xs font-medium">#{p.order}</span>
               </div>
               <div className="flex items-center gap-2 p-3">
-                <SwitchCell checked={p.is_active} onChange={(v) => toggle(p, v)} label={`Show ${p.title}`} />
+                <SwitchCell disabled={!can.change} checked={p.is_active} onChange={(v) => toggle(p, v)} label={`Show ${p.title}`} />
                 <span className="flex-1 truncate text-xs text-slate-500">→ {p.link || "/shop"}</span>
-                <button onClick={() => setEditing(p)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit promo">
+                <button hidden={!can.change} onClick={() => setEditing(p)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit promo">
                   <Icon name="edit" size={16} />
                 </button>
-                <button onClick={() => setDeleting(p)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete promo">
+                <button hidden={!can.delete} onClick={() => setDeleting(p)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete promo">
                   <Icon name="trash" size={16} />
                 </button>
               </div>

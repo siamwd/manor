@@ -3,11 +3,14 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from .models import Profile
+from .roles import user_permissions
 
 
 class UserSerializer(serializers.ModelSerializer):
     phone = serializers.SerializerMethodField()
     name = serializers.SerializerMethodField()
+    role_name = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -21,12 +24,21 @@ class UserSerializer(serializers.ModelSerializer):
             "phone",
             "is_staff",
             "is_superuser",
+            "role_name",
+            "permissions",
             "date_joined",
         ]
 
     def get_phone(self, obj):
         profile = getattr(obj, "profile", None)
         return profile.phone if profile else None
+
+    def get_role_name(self, obj):
+        role = getattr(getattr(obj, "profile", None), "role", None)
+        return role.name if role and obj.is_staff else None
+
+    def get_permissions(self, obj):
+        return user_permissions(obj)
 
     def get_name(self, obj):
         return obj.get_full_name() or obj.username

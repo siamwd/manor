@@ -28,7 +28,7 @@ The frontend reads the API address from `frontend/.env` → `VITE_API_backend_UR
 ## What's inside
 
 ### Storefront
-- Home: hero carousel (managed from the dashboard), category showcase, new arrivals, flash sale with countdown, best sellers, newsletter
+- Home: hero carousel and inline YouTube video (managed from the dashboard), category showcase, new arrivals, flash sale with countdown, best sellers, newsletter
 - Shop / category pages with filters (sub-category, size, price, stock, sale), sorting, search and "load more"
 - Live search overlay, mega menu, mobile menu, slide-out cart drawer with free-delivery progress
 - Product page: image gallery with zoom, size and colour selection, stock status, size guide, reviews and ratings, related products
@@ -40,11 +40,13 @@ The frontend reads the API address from `frontend/.env` → `VITE_API_backend_UR
 - Overview: revenue, orders, average order value and new-customer KPIs with change vs. the previous period; revenue/orders chart (7/30/90 days, chart or table view); orders by status; recent orders; top products; low-stock alerts
 - Orders: status tabs, search, detail panel, status and payment updates (cancelling restocks automatically), printable invoice, CSV export
 - Products: create/edit with main image and gallery, sizes, colours, sale price, stock, visibility and homepage flags
+- Staff & roles (owner only): create roles with see/add/edit/delete permissions per area, give them to accounts, change or remove access at any time
+- Home page sections: reorder, hide or rename every section, set how many products New arrivals / Best sellers / Flash sale show or hand-pick them, and add your own product sections (e.g. Winter collection)
 - Categories and sub-categories, homepage banners, coupons, review moderation, contact messages, customers (activate/deactivate, staff access), payment methods, newsletter subscribers
 
 ### Backend highlights
 - Checkout recalculates every price on the server, checks and decrements stock inside a transaction, and validates coupons, so customers can't change prices from the browser
-- Permissions: anyone can read the catalogue; only staff can change it; customers see only their own orders
+- Permissions: anyone can read the catalogue; staff can only do what their role allows (`backend/accounts/roles.py`), superusers are owners with full access; customers see only their own orders
 - JWT auth with refresh tokens; `/api/docs/` serves Swagger API docs
 - Run the tests with `python manage.py test ecomapp`
 

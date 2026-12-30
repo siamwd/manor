@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCan } from "../context/AuthContext";
 import Icon from "../components/ui/Icon";
 import { Spinner } from "../components/ui/Primitives";
 import api, { errorMessage, toFormData } from "../lib/api";
@@ -8,6 +9,7 @@ import { useToast } from "../context/ToastContext";
 import { Confirm, Field, ImageInput, Modal, PageHeader, SwitchCell, Toggle } from "./ui";
 
 export default function Banners() {
+  const can = useCan("banners");
   const { data: banners, setData, loading, reload } = useApi("/carousels/", { initial: [] });
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -44,7 +46,7 @@ export default function Banners() {
         title="Homepage banners"
         subtitle="Slides shown in the hero carousel at the top of your store."
         actions={
-          <button onClick={() => setEditing({})} className="d-btn-primary">
+          <button hidden={!can.add} onClick={() => setEditing({})} className="d-btn-primary">
             <Icon name="plus" size={16} /> Add banner
           </button>
         }
@@ -71,12 +73,12 @@ export default function Banners() {
                 <span className="absolute top-3 left-3 rounded-md bg-white/90 px-2 py-0.5 text-xs font-medium">#{b.order}</span>
               </div>
               <div className="flex items-center gap-2 p-3">
-                <SwitchCell checked={b.is_active} onChange={(v) => toggle(b, v)} label={`Show banner ${b.title}`} />
+                <SwitchCell disabled={!can.change} checked={b.is_active} onChange={(v) => toggle(b, v)} label={`Show banner ${b.title}`} />
                 <span className="flex-1 text-xs text-slate-500">{b.is_active ? "Live" : "Hidden"} · links to {b.link || "/shop"}</span>
-                <button onClick={() => setEditing(b)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit banner">
+                <button hidden={!can.change} onClick={() => setEditing(b)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Edit banner">
                   <Icon name="edit" size={16} />
                 </button>
-                <button onClick={() => setDeleting(b)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete banner">
+                <button hidden={!can.delete} onClick={() => setDeleting(b)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete banner">
                   <Icon name="trash" size={16} />
                 </button>
               </div>
